@@ -286,7 +286,7 @@ importers:
         specifier: ^3.5.0
         version: 3.5.40
       '@vueuse/core':
-        specifier: ^14.0.0
+        specifier: ^14.0.0 || ^15.0.0
         version: 14.4.0(vue@3.5.40(typescript@5.9.3))
       '@wry/equality':
         specifier: ^0.5.6

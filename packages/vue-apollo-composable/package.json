@@ -53,7 +53,7 @@
     "@apollo/client": "^4.1.0",
     "@vue/reactivity": "^3.5.0",
     "@vue/runtime-core": "^3.5.0",
-    "@vueuse/core": "^14.0.0",
+    "@vueuse/core": "^14.0.0 || ^15.0.0",
     "@wry/equality": "^0.5.6",
     "rxjs": "^7.3.0"
   },
