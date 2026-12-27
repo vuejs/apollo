@@ -422,13 +422,23 @@ export function useSubscription<
   /** The actual variables sent to Apollo (may be delayed by debounce/throttle) */
   const currentVariables = shallowRef(variables.value)
 
-  const setDebouncedVariables = useDebounceFn((newVariables: TVariables) => {
-    currentVariables.value = newVariables
-  }, () => optionsRef.value?.debounce ?? 0)
+  /** Ignores a delayed call whose variables have been superseded, so it cannot bring them back. */
+  function commitVariables(newVariables: TVariables) {
+    if (newVariables === variables.value) {
+      currentVariables.value = newVariables
+    }
+  }
 
-  const setThrottledVariables = useThrottleFn((newVariables: TVariables) => {
-    currentVariables.value = newVariables
-  }, () => optionsRef.value?.throttle ?? 0)
+  const setDebouncedVariables = useDebounceFn(
+    commitVariables,
+    () => optionsRef.value?.debounce ?? 0,
+  )
+
+  const setThrottledVariables = useThrottleFn(
+    commitVariables,
+    () => optionsRef.value?.throttle ?? 0,
+    true, // trailing edge
+  )
 
   /** Sync variables changes to currentVariables, applying debounce/throttle if configured */
   watch(variables, (newVariables) => {
@@ -439,7 +449,7 @@ export function useSubscription<
       setThrottledVariables(newVariables)
     }
     else {
-      currentVariables.value = newVariables
+      commitVariables(newVariables)
     }
   })
   // #endregion
@@ -564,6 +574,8 @@ export function useSubscription<
   /** Create or destroy subscription based on enabled state */
   watch(isEnabled, (newIsEnabled) => {
     if (newIsEnabled) {
+      // The variables watcher may not have run yet, and a start should not wait for a delay.
+      commitVariables(variables.value)
       subscribe()
     }
     else {
