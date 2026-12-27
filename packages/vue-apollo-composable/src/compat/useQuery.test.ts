@@ -1,9 +1,9 @@
 import type { ErrorPolicy, TypedDocumentNode } from '@apollo/client'
 import type { MockedResponse } from '@apollo/client/testing'
 import type { EffectScope } from '@vue/reactivity'
-import { ApolloClient, gql, InMemoryCache } from '@apollo/client'
+import { ApolloClient, ApolloLink, gql, InMemoryCache } from '@apollo/client'
 import { MockLink } from '@apollo/client/testing'
-import { effectScope } from '@vue/reactivity'
+import { computed, effectScope, isReactive, shallowRef } from '@vue/reactivity'
 import { until } from '@vueuse/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { provideApolloClient } from '../useApolloClient.ts'
@@ -53,6 +53,7 @@ function failure(kind: 'network' | 'graphql'): MockedResponse {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   scopes.splice(0).forEach(scope => scope.stop())
   clients.splice(0).forEach(client => client.stop())
 })
@@ -117,5 +118,111 @@ describe('compat query error callbacks', () => {
       )
       expect(onError).toHaveBeenCalledTimes(errorPolicy === 'all' ? 1 : 0)
     })
+  })
+})
+
+describe('compat useLazyQuery document override', () => {
+  const QUERY_A = gql`query A { a }`
+  const QUERY_B = gql`query B { b }`
+  const QUERY_C = gql`query C { c }`
+  const QUERY_WITH_VARIABLES = gql`query WithVariables($id: ID!) { d(id: $id) }`
+
+  const READONLY_WARNING = expect.stringContaining('computed value is readonly')
+
+  function setup(document: Parameters<typeof useLazyQuery>[0]) {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const sent: Array<{ name: string | undefined, variables: unknown }> = []
+    const client = createClient([])
+    client.setLink(ApolloLink.from([
+      new ApolloLink((operation, forward) => {
+        sent.push({ name: operation.operationName, variables: operation.variables })
+        return forward(operation)
+      }),
+      new MockLink([
+        { request: { query: QUERY_A }, delay: 1, result: { data: { a: 'A' } } },
+        { request: { query: QUERY_B }, delay: 1, result: { data: { b: 'B' } } },
+        { request: { query: QUERY_C }, delay: 1, result: { data: { c: 'C' } } },
+        { request: { query: QUERY_WITH_VARIABLES, variables: { id: '1' } }, delay: 1, result: { data: { d: 'D' } } },
+      ], { showWarnings: false }),
+    ]))
+    const query = inScope(client, () => useLazyQuery(document))
+    return { query, sent, warn }
+  }
+
+  it('accepts the document the query was created with', async () => {
+    const { query, sent, warn } = setup(QUERY_A)
+
+    await expect(query.load(QUERY_A)).resolves.toEqual({ a: 'A' })
+    expect(sent).toEqual([{ name: 'A', variables: {} }])
+    expect(warn).not.toHaveBeenCalledWith(READONLY_WARNING)
+  })
+
+  it('runs a different document, by reference', async () => {
+    const { query, sent, warn } = setup(QUERY_A)
+
+    await expect(query.load(QUERY_B)).resolves.toEqual({ b: 'B' })
+    expect(query.result.value).toEqual({ b: 'B' })
+    expect(sent).toEqual([{ name: 'B', variables: {} }])
+    expect(query.document.value).toBe(QUERY_B)
+    expect(isReactive(query.document.value)).toBe(false)
+    expect(warn).not.toHaveBeenCalledWith(READONLY_WARNING)
+  })
+
+  it('runs a different document with variables', async () => {
+    const { query, sent } = setup(QUERY_A)
+
+    await expect(query.load(QUERY_WITH_VARIABLES, { id: '1' })).resolves.toEqual({ d: 'D' })
+    expect(sent).toEqual([{ name: 'WithVariables', variables: { id: '1' } }])
+  })
+
+  it('writes to the caller\'s ref, and follows it afterwards', async () => {
+    const document = shallowRef(QUERY_A)
+    const { query, sent, warn } = setup(document)
+
+    await expect(query.load(QUERY_B)).resolves.toEqual({ b: 'B' })
+    expect(document.value).toBe(QUERY_B)
+
+    document.value = QUERY_C
+    await vi.waitFor(() => expect(query.result.value).toEqual({ c: 'C' }))
+    expect(sent.map(({ name }) => name)).toEqual(['B', 'C'])
+    expect(warn).not.toHaveBeenCalledWith(READONLY_WARNING)
+  })
+
+  it('overrides a writable computed through its setter', async () => {
+    const source = shallowRef(QUERY_A)
+    const document = computed({
+      get: () => source.value,
+      set: value => source.value = value,
+    })
+    const { query, warn } = setup(document)
+
+    await expect(query.load(QUERY_B)).resolves.toEqual({ b: 'B' })
+    expect(source.value).toBe(QUERY_B)
+    expect(warn).not.toHaveBeenCalledWith(READONLY_WARNING)
+  })
+
+  it('loads when the query was created without a document', async () => {
+    const { query } = setup(null)
+
+    await expect(query.load(QUERY_B)).resolves.toEqual({ b: 'B' })
+  })
+
+  it('switches the active query on a later call, which still returns false', async () => {
+    const { query, sent } = setup(QUERY_A)
+
+    await expect(query.load()).resolves.toEqual({ a: 'A' })
+    expect(query.load(QUERY_B)).toBe(false)
+    await vi.waitFor(() => expect(query.result.value).toEqual({ b: 'B' }))
+    expect(sent.map(({ name }) => name)).toEqual(['A', 'B'])
+  })
+
+  it.each([
+    ['getter', () => QUERY_A],
+    ['read-only computed', computed(() => QUERY_A)],
+  ])('warns and keeps the original document for a %s', async (_, document) => {
+    const { query, warn } = setup(document)
+
+    await expect(query.load(QUERY_B)).resolves.toEqual({ a: 'A' })
+    expect(warn).toHaveBeenCalledWith(READONLY_WARNING)
   })
 })
