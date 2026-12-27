@@ -313,7 +313,7 @@ useSubscription(ON_NEW_MESSAGE, {
 })
 ```
 
-`debounce` and `throttle` are also available for variable updates, with the same semantics as in [Queries](/data/queries#throttle-and-debounce).
+`debounce` and `throttle` are also available for variable updates, and work as in [Queries](/data/queries#throttle-and-debounce) while the subscription is running. Starting or restarting it always uses the current variables, without waiting for either delay.
 ::::
 
 :::: components-api
@@ -334,6 +334,9 @@ change:
   :options="{ shouldResubscribe: false }"
 />
 ```
+
+`debounce` and `throttle` apply while the subscription is running. Starting it always uses the
+current variables, without waiting for either delay.
 ::::
 
 ## Lifecycle control
