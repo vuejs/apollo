@@ -1,6 +1,7 @@
 import type { DocumentNode, MaybeMasked, OperationVariables, TypedDocumentNode } from '@apollo/client'
 import type { MaybeRefOrGetter, ShallowRef } from '@vue/reactivity'
 import type { useQuery } from './useQuery.ts'
+import { nextTick } from '@vue/runtime-core'
 import { until } from '@vueuse/core'
 import { useQueryImpl } from './useQuery.ts'
 
@@ -123,7 +124,7 @@ export function useLazyQuery<
   options?: MaybeRefOrGetter<useLazyQuery.Options<TData, TVariables>>,
 ): useLazyQuery.Result<TData, TVariables> {
   // Use the internal implementation with lazy=true
-  const queryResult = useQueryImpl<TData, TVariables>(query, options as any, true)
+  const { latestVariables, ...queryResult } = useQueryImpl<TData, TVariables>(query, options as any, true)
 
   // Cast to mutable ref since we need to update variables
   const variablesRef = queryResult.variables as ShallowRef<TVariables>
@@ -135,11 +136,14 @@ export function useLazyQuery<
   async function load(variables?: TVariables): Promise<MaybeMasked<TData> | undefined> {
     // If variables are provided, merge with existing variables and re-assign
     if (variables != null) {
-      variablesRef.value = { ...variablesRef.value, ...variables }
+      variablesRef.value = { ...latestVariables.value, ...variables }
     }
 
     // Start the query
     queryResult.start()
+
+    // A running query only picks up the new variables on the next flush.
+    await nextTick()
 
     // Wait for the query to complete or error. A retained result belongs to the previous
     // variables, so it does not count as having loaded.
