@@ -10,6 +10,7 @@ import type {
 import type { MaybeRefOrGetter, Ref } from '@vue/reactivity'
 import type { useQuery as useQueryV5 } from '../useQuery.ts'
 import { computed, toValue } from '@vue/reactivity'
+import { promiseTimeout } from '@vueuse/core'
 import { useApolloClient } from '../useApolloClient.ts'
 import { useQueryImpl } from '../useQuery.ts'
 import { ignoreTeardownAbort } from '../util/teardownAbort.ts'
@@ -215,7 +216,9 @@ export function buildCompatQuery<
     options: ObservableQuery.FetchMoreOptions<TResult, TVariables, TFetchData, TFetchVars>,
   ) {
     const query = v5.query.value
-    const promise = v5.fetchMore<TFetchData, TFetchVars>(options)?.then((res) => {
+    const promise = v5.fetchMore<TFetchData, TFetchVars>(options)?.then(async (res) => {
+      // Relies on Apollo Client 4 publishing the merged result from an earlier `setTimeout(0)`.
+      await promiseTimeout(0)
       const { result, ...rest } = res
       return {
         data: result,

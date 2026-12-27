@@ -47,6 +47,7 @@ Compat returns the v4-style flat refs only (no `current` ref). Specifically:
 - `error` is typed `Ref<ErrorLike | null>` (the v4 shape with v5's error type).
 - `refetch` resolves with `{ data, ... }` (v4) rather than `{ result, ... }` (v5).
 - `fetchMore` resolves with `{ data, ... }` (v4) rather than `{ result, ... }` (v5).
+- After `await fetchMore()`, `result` already holds the merged list, as in v4, provided no other request for that query is in flight. With the native API, `result` may update after the promise resolves.
 - `onResult`, `onError`, `onDone` callbacks receive a second `{ client }` argument as v4 did.
 
 ### Re-exports from the main entry
