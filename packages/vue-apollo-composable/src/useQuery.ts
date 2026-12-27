@@ -464,6 +464,13 @@ export declare namespace useQuery {
        *
        * :::
        *
+       * ::: warning Reading the merged result after `await`
+       *
+       * `result` may update after the returned promise resolves. If you need the next cursor right
+       * away, take it from the page the promise resolves with.
+       *
+       * :::
+       *
        * @param options - Options including variables for the next page and optional updateQuery.
        * @returns Promise resolving to the fetchMore result, or `undefined` if query is stopped.
        *

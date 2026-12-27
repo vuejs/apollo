@@ -200,6 +200,12 @@ If using `fetchPolicy: 'no-cache'`, you **must** provide `updateQuery`.
 
 :::
 
+::: warning Reading the merged result after `await`
+
+`result` may update after the returned promise resolves. If you need the next cursor right away, take it from the page the promise resolves with.
+
+:::
+
 #### Parameters
 
 ##### options

@@ -322,6 +322,22 @@ query.stop() // pause
 query.start() // resume
 ```
 
+### Reading `result` right after `await fetchMore()`
+
+In v4, and in compat when no other request for that query is in flight, `result` holds the merged list once `await fetchMore()` resolves. With the native API it may update after that, so code that immediately reads the list or its cursor can see the previous one and request the same page twice. Take the cursor from the returned page instead:
+
+```ts
+// Compat (v4-style)
+await fetchMore({ variables: { cursor } })
+cursor = result.value.feed.nextCursor
+
+// v5 native
+const page = await fetchMore({ variables: { cursor } })
+cursor = page?.result?.feed.nextCursor
+```
+
+Waiting for `loading` to become `false` is not a reliable substitute: with `notifyOnNetworkStatusChange: false`, `fetchMore` never sets it to `true`.
+
 ### Subscription's `subscription` ref
 
 v4's `useSubscription` exposed a `subscription` ref holding the raw rxjs `Observable`. v5 and compat do not surface it. If you were reaching into this for advanced cases, you can construct the equivalent observable directly with `client.subscribe`.
