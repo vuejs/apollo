@@ -410,6 +410,10 @@ export function useFragmentImpl<
         },
       })
     }
+    else {
+      // `from` is null: reset to the same state as a first call with a null `from`
+      nextStateEvent.trigger(nullResult)
+    }
   }, { immediate: true })
   // #endregion
 
