@@ -1290,11 +1290,15 @@ export function useQueryImpl<
     { flush: 'sync' },
   )
 
+  /** What Apollo was last given, which the options watcher's own old value can predate. */
+  let appliedOptions: ApolloClient.WatchQueryOptions<TData, TVariables> | undefined
+
   /** Create or destroy observable query based on enabled state */
   watch(isEnabled, (newIsEnabled) => {
     if (newIsEnabled) {
       const client = getClient()
-      observableQuery.value = client.watchQuery<TData, TVariables>(apolloWatchQueryOptions.value)
+      appliedOptions = apolloWatchQueryOptions.value
+      observableQuery.value = client.watchQuery<TData, TVariables>(appliedOptions)
     }
     else {
       observableQuery.value = undefined
@@ -1325,9 +1329,16 @@ export function useQueryImpl<
    *
    * Kept on the default `pre` flush so writes in the same tick coalesce into one request.
    */
-  watch(apolloWatchQueryOptions, (newOptions, oldOptions) => {
+  watch(apolloWatchQueryOptions, (newOptions) => {
     try {
       if (observableQuery.value == null) {
+        return
+      }
+
+      const oldOptions = appliedOptions
+      appliedOptions = newOptions
+
+      if (oldOptions === newOptions) {
         return
       }
 

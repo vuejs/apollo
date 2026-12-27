@@ -4,7 +4,7 @@ import type { EffectScope } from '@vue/reactivity'
 import { ApolloClient, ApolloLink, gql, InMemoryCache } from '@apollo/client'
 import { MockLink } from '@apollo/client/testing'
 import { computed, effectScope, isReactive, shallowRef } from '@vue/reactivity'
-import { until } from '@vueuse/core'
+import { promiseTimeout, until } from '@vueuse/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { provideApolloClient } from '../useApolloClient.ts'
 import { useLazyQuery, useQuery } from './index.ts'
@@ -18,10 +18,11 @@ const QUERY = gql`
 const scopes: EffectScope[] = []
 const clients: ApolloClient[] = []
 
-function createClient(responses: MockedResponse[], errorPolicy?: ErrorPolicy) {
+function createClient(responses: MockedResponse[], errorPolicy?: ErrorPolicy, queryDeduplication = true) {
   const client = new ApolloClient({
     cache: new InMemoryCache(),
     link: new MockLink(responses, { showWarnings: false }),
+    queryDeduplication,
     defaultOptions: { watchQuery: errorPolicy ? { errorPolicy } : {} },
   })
   clients.push(client)
@@ -129,10 +130,10 @@ describe('compat useLazyQuery document override', () => {
 
   const READONLY_WARNING = expect.stringContaining('computed value is readonly')
 
-  function setup(document: Parameters<typeof useLazyQuery>[0]) {
+  function setup(document: Parameters<typeof useLazyQuery>[0], { queryDeduplication = true } = {}) {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const sent: Array<{ name: string | undefined, variables: unknown }> = []
-    const client = createClient([])
+    const client = createClient([], undefined, queryDeduplication)
     client.setLink(ApolloLink.from([
       new ApolloLink((operation, forward) => {
         sent.push({ name: operation.operationName, variables: operation.variables })
@@ -173,6 +174,17 @@ describe('compat useLazyQuery document override', () => {
 
     await expect(query.load(QUERY_WITH_VARIABLES, { id: '1' })).resolves.toEqual({ d: 'D' })
     expect(sent).toEqual([{ name: 'WithVariables', variables: { id: '1' } }])
+  })
+
+  it.each([
+    ['variables', QUERY_WITH_VARIABLES, null, { id: '1' }, 'WithVariables'],
+    ['a different document', QUERY_A, QUERY_B, undefined, 'B'],
+  ] as const)('sends one request for %s without deduplication', async (_, document, override, variables, name) => {
+    const { query, sent } = setup(document, { queryDeduplication: false })
+
+    await query.load(override, variables)
+    await promiseTimeout(20)
+    expect(sent.map(operation => operation.name)).toEqual([name])
   })
 
   it('writes to the caller\'s ref, and follows it afterwards', async () => {

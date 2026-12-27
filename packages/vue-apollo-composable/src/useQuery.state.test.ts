@@ -1,12 +1,13 @@
 import type { TypedDocumentNode } from '@apollo/client'
-import type { EffectScope } from '@vue/reactivity'
-import { ApolloClient, ApolloLink, gql, InMemoryCache, NetworkStatus } from '@apollo/client'
+import type { EffectScope, Ref } from '@vue/reactivity'
+import { ApolloClient, ApolloLink, gql, InMemoryCache, NetworkStatus, Observable } from '@apollo/client'
 import { MockLink } from '@apollo/client/testing'
-import { effectScope, ref } from '@vue/reactivity'
+import { effectScope, ref, shallowRef } from '@vue/reactivity'
 import { nextTick, watch } from '@vue/runtime-core'
 import { promiseTimeout, until } from '@vueuse/core'
 import { afterEach, assertType, describe, expect, it, vi } from 'vitest'
 import { provideApolloClient } from './useApolloClient.ts'
+import { useLazyQuery } from './useLazyQuery.ts'
 import { useGlobalQueryLoading } from './useLoading.ts'
 import { useQuery } from './useQuery.ts'
 
@@ -685,6 +686,197 @@ describe('useQuery with a result already in the cache', () => {
     await promiseTimeout(REQUEST_DELAY)
 
     expect(onResult).toHaveBeenCalledTimes(1)
+  })
+})
+// #endregion
+
+// #region Start baseline
+describe('useQuery started in the same tick as an options change', () => {
+  const OTHER_QUERY = gql`
+    query OtherThings($term: String!) {
+      things(term: $term) {
+        id
+      }
+    }
+  ` as TypedDocumentNode<ThingsData, ThingsVars>
+
+  /** Each result carries its own request, so a result from the wrong one is visible. */
+  function setup<T>(create: () => T, { queryDeduplication = true, sync = false } = {}) {
+    const requests: string[] = []
+    const link = new ApolloLink(operation => new Observable((observer) => {
+      const request = `${operation.operationName}:${operation.variables.term}`
+      requests.push(request)
+
+      const respond = () => {
+        observer.next({ data: { things: [{ __typename: 'Thing', id: request }] } })
+        observer.complete()
+      }
+      if (sync) {
+        respond()
+        return
+      }
+      const timer = setTimeout(respond, 5)
+      return () => clearTimeout(timer)
+    }))
+
+    const client = new ApolloClient({ link, cache: new InMemoryCache(), queryDeduplication })
+    const scope = effectScope()
+    scopes.push(scope)
+    const query: T = scope.run(() => provideApolloClient(client)(create))!
+    return { query, requests }
+  }
+
+  /** Long enough for a duplicate request to go out and settle too. */
+  const settle = () => promiseTimeout(30)
+
+  function expectSettledOn(
+    query: { result: Readonly<Ref<unknown>>, loading: Readonly<Ref<boolean>> },
+    request: string,
+  ) {
+    expect(query.result.value).toEqual({ things: [{ __typename: 'Thing', id: request }] })
+    expect(query.loading.value).toBe(false)
+  }
+
+  it('follows variables changed back after the start', async () => {
+    const term = ref('a')
+    const enabled = ref(false)
+    const { query, requests } = setup(() => useQuery(THINGS_QUERY, () => ({
+      enabled: enabled.value,
+      variables: { term: term.value },
+    })))
+
+    term.value = 'b'
+    enabled.value = true
+    term.value = 'a'
+    await settle()
+
+    expect(requests).toEqual(['Things:b', 'Things:a'])
+    expectSettledOn(query, 'Things:a')
+  })
+
+  it('follows a document changed back after the start', async () => {
+    const document = shallowRef(THINGS_QUERY)
+    const enabled = ref(false)
+    const { query, requests } = setup(() => useQuery(document, () => ({
+      enabled: enabled.value,
+      variables: { term: 'a' },
+    })))
+
+    document.value = OTHER_QUERY
+    enabled.value = true
+    document.value = THINGS_QUERY
+    await settle()
+
+    expect(requests).toEqual(['OtherThings:a', 'Things:a'])
+    expectSettledOn(query, 'Things:a')
+  })
+
+  it('leaves standby when the fetch policy is changed back after the start', async () => {
+    const fetchPolicy = ref<'cache-first' | 'standby'>('cache-first')
+    const enabled = ref(false)
+    const { query, requests } = setup(() => useQuery(THINGS_QUERY, () => ({
+      enabled: enabled.value,
+      fetchPolicy: fetchPolicy.value,
+      variables: { term: 'a' },
+    })))
+
+    fetchPolicy.value = 'standby'
+    enabled.value = true
+    fetchPolicy.value = 'cache-first'
+    await settle()
+
+    expect(requests).toEqual(['Things:a'])
+    expectSettledOn(query, 'Things:a')
+  })
+
+  it('sends one request when a single write sets the variables and enables the query', async () => {
+    const term = ref<string | null>(null)
+    const { query, requests } = setup(() => useQuery(THINGS_QUERY, () => ({
+      enabled: term.value != null,
+      variables: { term: term.value! },
+    })), { queryDeduplication: false })
+
+    term.value = 'a'
+    await settle()
+    expect(requests).toEqual(['Things:a'])
+    expectSettledOn(query, 'Things:a')
+
+    term.value = 'b'
+    await settle()
+    expect(requests).toEqual(['Things:a', 'Things:b'])
+    expectSettledOn(query, 'Things:b')
+  })
+
+  it('sends one request when the document is set', async () => {
+    // A missing document works at runtime, but the native types do not accept one.
+    const document = shallowRef(null as unknown as typeof THINGS_QUERY)
+    const { query, requests } = setup(() => useQuery(document, { variables: { term: 'a' } }), { queryDeduplication: false })
+
+    document.value = THINGS_QUERY
+    await settle()
+
+    expect(requests).toEqual(['Things:a'])
+    expectSettledOn(query, 'Things:a')
+  })
+
+  it('sends one request when restarted with new variables', async () => {
+    const term = ref('a')
+    const enabled = ref(true)
+    const { query, requests } = setup(() => useQuery(THINGS_QUERY, () => ({
+      enabled: enabled.value,
+      variables: { term: term.value },
+    })), { queryDeduplication: false })
+    await settle()
+
+    enabled.value = false
+    term.value = 'b'
+    enabled.value = true
+    await settle()
+
+    expect(requests).toEqual(['Things:a', 'Things:b'])
+    expectSettledOn(query, 'Things:b')
+  })
+
+  it.each([
+    ['an async link without deduplication', { queryDeduplication: false }],
+    ['a synchronous link', { sync: true }],
+  ] as const)('sends one request for useLazyQuery load(variables) on %s', async (_, options) => {
+    const { query, requests } = setup(() => useLazyQuery(THINGS_QUERY, {
+      fetchPolicy: 'network-only',
+      variables: { term: 'a' },
+    }), options)
+
+    await query.load({ term: 'b' })
+    await settle()
+
+    expect(requests).toEqual(['Things:b'])
+    expectSettledOn(query, 'Things:b')
+  })
+
+  it('sends nothing when variables on a running query are changed and changed back', async () => {
+    const term = ref('a')
+    const { query, requests } = setup(() => useQuery(THINGS_QUERY, () => ({ variables: { term: term.value } })))
+    await settle()
+
+    term.value = 'b'
+    term.value = 'a'
+    await settle()
+
+    expect(requests).toEqual(['Things:a'])
+    expectSettledOn(query, 'Things:a')
+  })
+
+  it('requests changed variables after a refetch with others', async () => {
+    const term = ref('a')
+    const { query, requests } = setup(() => useQuery(THINGS_QUERY, () => ({ variables: { term: term.value } })))
+    await settle()
+    await query.refetch({ term: 'c' })
+
+    term.value = 'b'
+    await settle()
+
+    expect(requests).toEqual(['Things:a', 'Things:c', 'Things:b'])
+    expectSettledOn(query, 'Things:b')
   })
 })
 // #endregion
