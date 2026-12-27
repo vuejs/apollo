@@ -6,6 +6,7 @@ import type {
   UseQueryReturn,
   VariablesParameter,
 } from './useQuery.ts'
+import { computed, isRef, shallowRef } from '@vue/reactivity'
 import { buildCompatQuery } from './useQuery.ts'
 
 // #region Types
@@ -22,13 +23,16 @@ export interface UseLazyQueryReturn<
    * On the first call, starts the query and returns a Promise that resolves
    * with the query result data once complete (or rejects on error).
    *
-   * On subsequent calls, returns `false` without re-running. This matches v4's
-   * behavior. To re-run with new variables, mutate your reactive variables
-   * ref/getter, or call `refetch(variables)`.
+   * Subsequent calls return `false`, matching v4. A new document or variables
+   * still update the active query, subject to its fetch policy. To re-run
+   * with new variables, you can also mutate your reactive variables ref/getter.
+   * To await the result for new variables, call `refetch(variables)` instead of
+   * `load()`; it cannot change the document.
    *
    * @param document - Optional document override. Applied via direct ref
    *   mutation, so it only takes effect if the original `document` argument
-   *   to `useLazyQuery` was a plain value or a writable ref.
+   *   to `useLazyQuery` was a plain value or a writable ref, not a getter or a
+   *   read-only `computed`.
    * @param variables - Optional variables override. Replaces the current
    *   variables (matches v4 semantics; v5's `useLazyQuery.load` merges).
    */
@@ -50,12 +54,14 @@ export function useLazyQuery<
   variables?: VariablesParameter<TVariables>,
   options?: OptionsParameter<TResult, TVariables>,
 ): UseLazyQueryReturn<TResult, TVariables> {
-  const query = buildCompatQuery<TResult, TVariables>(document, variables, options, true)
+  // `shallowRef` keeps the DocumentNode out of a reactive proxy.
+  const documentRef = (isRef(document)
+    ? document
+    : typeof document === 'function'
+      ? computed(document)
+      : shallowRef(document)) as Ref<DocumentNode | null | undefined>
 
-  // The document and variables refs returned by useQueryImpl are writable when
-  // the caller supplied a plain value or a writable Ref. If they passed a
-  // getter, the underlying ref is read-only and Vue will warn on assignment.
-  const documentRef = query.document as Ref<DocumentNode>
+  const query = buildCompatQuery<TResult, TVariables>(documentRef, variables, options, true)
   const variablesRef = query.variables as ShallowRef<TVariables>
 
   let isLoaded = false

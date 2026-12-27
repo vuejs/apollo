@@ -142,9 +142,9 @@ v4 exposed a `subscription: Ref<Observable | null>` field. Compat does not. The 
 v5 changed `useLazyQuery.load` semantics significantly. The compat wrapper preserves v4 behavior:
 
 - **Signature**: `load(document?, variables?)`. The third options argument was dropped (see [above](#uselazyquery-load-third-argument)).
-- **First-call-only**: The first call returns a Promise. Subsequent calls return `false` (matches v4). If you need to re-run with different variables, mutate the reactive variables ref/getter you passed to `useLazyQuery`, or call `refetch(newVariables)` on the returned query.
+- **First-call-only**: The first call returns a Promise. Subsequent calls return `false` (matches v4), but a new document or variables still update the active query, subject to its fetch policy. To re-run with different variables, you can also mutate the reactive variables ref/getter you passed to `useLazyQuery`. To await the result for new variables, call `refetch(newVariables)` instead of `load()`; it cannot change the document.
 - **Variables: replace, not merge**: When you pass variables to `load(undefined, vars)`, they REPLACE the current variables. v5's native `load(vars)` merges. Compat matches v4 here.
-- **Document override**: Works if the document argument to `useLazyQuery` was a plain value or a writable ref. If it was a getter, Vue will warn on assignment and the override will not take effect. This is the same behavior v4 had.
+- **Document override**: Works if the document argument to `useLazyQuery` was a plain value or a writable ref. If it was a getter or a read-only `computed`, Vue will warn on assignment and the override will not take effect. This is the same behavior v4 had.
 
 ## Composable return-value shapes
 
