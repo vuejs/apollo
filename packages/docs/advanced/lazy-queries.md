@@ -104,7 +104,7 @@ async function searchOne() {
 }
 ```
 
-After the first `load`, changes to the reactive variables trigger re-execution like any normal `useQuery`.
+After the first `load`, changes to the reactive variables trigger re-execution like any normal `useQuery`. Variables passed to `load` stay in effect until then, even if other options change in the meantime.
 
 ## Awaiting the result
 

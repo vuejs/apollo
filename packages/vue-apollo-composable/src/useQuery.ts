@@ -1051,6 +1051,8 @@ export function useQueryImpl<
   const isEnabled = computed(() => enabledOption.value && !forceDisabled.value && !!document.value)
   // #endregion
 
+  const observableQuery = shallowRef<ObservableQuery<TData, TVariables>>()
+
   // #region Variables
   /**
    * Resolves variables from either a single ref/getter or an object of individual refs.
@@ -1073,14 +1075,19 @@ export function useQueryImpl<
   })
 
   /** One write, so a re-entrant sync watcher cannot catch half a commit (Vue 3.6). */
-  const commitState = shallowRef({ variables: variables.value, committing: false })
+  const commitState = shallowRef({ variables: variables.value, source: variables.value, committing: false })
 
   /** The actual variables sent to Apollo (may be delayed by debounce/throttle) */
   const currentVariables = computed<TVariables>({
     get: () => commitState.value.variables,
-    // Writable for compat's `load(document, variables)`, which pushes variables in by hand.
-    set: variables => commitState.value = { ...commitState.value, variables },
+    // Writable for `load()`, whose variables stay until the reactive ones change.
+    set: sendVariables,
   })
+
+  /** What would be sent if nothing were delayed. */
+  const latestVariables = computed(() => equal(variables.value, commitState.value.source)
+    ? currentVariables.value
+    : variables.value)
 
   /**
    * `true` while `variables` have moved ahead of what has actually been handed to Apollo,
@@ -1091,7 +1098,7 @@ export function useQueryImpl<
     if (debounce == null && throttle == null) {
       return false
     }
-    return !equal(variables.value, currentVariables.value)
+    return !equal(latestVariables.value, currentVariables.value)
   })
 
   /**
@@ -1103,14 +1110,27 @@ export function useQueryImpl<
     set: committing => commitState.value = { ...commitState.value, committing },
   })
 
+  function sendVariables(newVariables: TVariables) {
+    const { variables: sentVariables, committing } = commitState.value
+
+    commitState.value = {
+      // A copy, so the options watcher always runs and clears `committing`.
+      variables: { ...newVariables },
+      source: variables.value,
+      // Busy when this cuts a delay short, or when a running query has a request to follow.
+      committing: committing
+        || pending.value
+        || (observableQuery.value != null && !equal(newVariables, sentVariables)),
+    }
+  }
+
   function commitVariables(newVariables: TVariables) {
-    if (equal(newVariables, currentVariables.value)) {
-      // No request will follow, so there is nothing to stay busy for.
-      currentVariables.value = newVariables
+    // Superseded by a newer change, or nothing new since the last commit or `load(variables)`.
+    if (newVariables !== variables.value || equal(newVariables, commitState.value.source)) {
       return
     }
 
-    commitState.value = { variables: newVariables, committing: true }
+    sendVariables(newVariables)
   }
 
   const setDebouncedVariables = useDebounceFn(
@@ -1142,7 +1162,6 @@ export function useQueryImpl<
   const currentScope = getCurrentScope()
   const currentInstance = getCurrentInstance()
 
-  const observableQuery = shallowRef<ObservableQuery<TData, TVariables>>()
   const subscription = shallowRef<Subscription>()
 
   /** Gates the initial replay below: a delivery after setup makes it redundant. */
@@ -1297,6 +1316,7 @@ export function useQueryImpl<
   watch(isEnabled, (newIsEnabled) => {
     if (newIsEnabled) {
       const client = getClient()
+      commitVariables(variables.value)
       appliedOptions = apolloWatchQueryOptions.value
       observableQuery.value = client.watchQuery<TData, TVariables>(appliedOptions)
     }
@@ -1354,13 +1374,21 @@ export function useQueryImpl<
         observableQuery.value?.applyOptions(newOptions)
       }
 
+      // A result watcher can stop the query during `reobserve`.
+      if (observableQuery.value == null) {
+        return
+      }
+
       const newState = toResultState(observableQuery.value.getCurrentResult())
       if (newState.resultState === 'empty') {
         applyState(newState)
       }
     }
     finally {
-      isCommitting.value = false
+      // A result watcher can commit again during `reobserve`. That one is still to be flushed.
+      if (currentVariables.value === newOptions.variables) {
+        isCommitting.value = false
+      }
     }
   })
   // #endregion
@@ -1524,6 +1552,7 @@ export function useQueryImpl<
 
   return {
     then,
+    latestVariables,
     ...response,
   }
   // #endregion
@@ -1613,6 +1642,8 @@ export function useQuery<
   query: MaybeRefOrGetter<DocumentNode | TypedDocumentNode<TData, TVariables>>,
   options?: MaybeRefOrGetter<useQuery.Options<TData, TVariables> | useQuery.MaybeDisabledOptions<TData, TVariables>>,
 ): useQuery.Result<TData, TVariables> & PromiseLike<useQuery.Result<TData, TVariables>> {
-  return useQueryImpl<TData, TVariables>(query, options as any) as any
+  // Internal, for `useLazyQuery`.
+  const { latestVariables: _, ...result } = useQueryImpl<TData, TVariables>(query, options as any)
+  return result as any
 }
 // #endregion

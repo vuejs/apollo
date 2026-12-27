@@ -282,7 +282,7 @@ getters inside the object the way `useQuery` allows.
 
 ## Throttle and debounce
 
-For inputs that update rapidly, such as search boxes, sliders and filter panels, `throttle` and `debounce` reduce how often the query re-executes. Use `debounce` to wait for keystrokes to settle, `throttle` to cap the rate. They are mutually exclusive.
+For inputs that update rapidly, such as search boxes, sliders and filter panels, `throttle` and `debounce` reduce how often the query re-executes. Use `debounce` to wait for keystrokes to settle, `throttle` to cap the rate. They are mutually exclusive. Both apply while the query is running: starting or restarting it always uses the current variables, without waiting for the delay.
 
 :::: composition-api
 ```ts twoslash
