@@ -14,6 +14,8 @@
 
 :book: [Documentation](https://v5.apollo.vuejs.org/)
 
+[:robot: Working with AI](https://v5.apollo.vuejs.org/guide/ai): `npx skills add vuejs/apollo`
+
 [:pen: Contributing guide](./CONTRIBUTING.md)
 
 [:heart: Sponsor me!](https://github.com/sponsors/Akryum)

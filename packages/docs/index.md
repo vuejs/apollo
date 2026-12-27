@@ -14,6 +14,9 @@ hero:
     - theme: alt
       text: API Reference
       link: /api/
+    - theme: alt
+      text: Working with AI
+      link: /guide/ai
 features:
 - title: Automatic updates
   details: Don't think about updating the UI or refetching the queries!
