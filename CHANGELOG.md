@@ -1,5 +1,28 @@
 # Changelog
 
+## v5.0.0-beta.2
+
+[compare changes](https://github.com/vuejs/apollo/compare/v5.0.0-beta.1...v5.0.0-beta.2)
+
+### 🩹 Fixes
+
+- **useFragment:** Reset state when `from` becomes null ([#1627](https://github.com/vuejs/apollo/pull/1627))
+- **compat:** Publish merged result before fetchMore resolves ([#1628](https://github.com/vuejs/apollo/pull/1628))
+- **compat:** Apply document passed to useLazyQuery load ([#1629](https://github.com/vuejs/apollo/pull/1629))
+- **useQuery:** Compare option changes with what Apollo was last given ([#1630](https://github.com/vuejs/apollo/pull/1630))
+- **useSubscription:** Start with current variables and keep the last value ([#1631](https://github.com/vuejs/apollo/pull/1631))
+- **useQuery:** Keep variables passed to load() and never send outdated ones ([#1632](https://github.com/vuejs/apollo/pull/1632))
+- **composable:** Accept VueUse 15 ([#1633](https://github.com/vuejs/apollo/pull/1633))
+
+### 📖 Documentation
+
+- Add the vue-apollo agent skill and an AI guide ([#1634](https://github.com/vuejs/apollo/pull/1634))
+
+### ❤️ Contributors
+
+- Nick Messing <dot.nick.dot.messing@gmail.com>
+- Benjamin Scharf ([@vBenTec](http://github.com/vBenTec))
+
 ## v5.0.0-beta.1
 
 [compare changes](https://github.com/vuejs/apollo/compare/v5.0.0-alpha.5...v5.0.0-beta.1)
