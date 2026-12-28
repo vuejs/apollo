@@ -11,6 +11,11 @@ were rewritten with no compat shim, so they upgrade separately. See
 are where most of the Apollo code lives.
 :::
 
+::: tip Upgrading with an AI agent?
+Install the Vue Apollo skill first with `npx skills add vuejs/apollo`. It covers the steps on this page. See
+[Working with AI](/guide/ai).
+:::
+
 ## Prerequisites
 
 Before starting:

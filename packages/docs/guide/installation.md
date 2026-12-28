@@ -172,6 +172,16 @@ import { ApolloQuery } from '@vue/apollo-components'
 ```
 ::::
 
+## Set up your AI agent
+
+If you use a coding agent, install the Vue Apollo skill so it writes v5 code instead of v4 code from memory:
+
+```shell
+npx skills add vuejs/apollo
+```
+
+See [Working with AI](/guide/ai).
+
 ## IDE integration
 
 ### VS Code

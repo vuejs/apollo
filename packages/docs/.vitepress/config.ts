@@ -37,6 +37,7 @@ const guideSidebar = [
       { text: 'Introduction', link: '/guide/' },
       { text: 'Why Apollo Client?', link: '/guide/why-apollo' },
       { text: 'Installation', link: '/guide/installation' },
+      { text: 'Working with AI', link: '/guide/ai' },
     ],
   },
   {
